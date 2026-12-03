@@ -10,13 +10,28 @@ export type PushPayload = {
   tag?: string;
 };
 
-const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-const privateKey = process.env.VAPID_PRIVATE_KEY;
-export const pushEnabled = Boolean(publicKey && privateKey);
+const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
 
-if (pushEnabled) {
-  setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@example.com", publicKey!, privateKey!);
+/** O protocolo exige "mailto:..." ou "https://..."; aceita também só o e-mail. */
+function vapidSubject() {
+  const raw = process.env.VAPID_SUBJECT?.trim() || "mailto:admin@example.com";
+  return /^(mailto:|https:)/i.test(raw) ? raw : `mailto:${raw}`;
 }
+
+/** Configura o push; com chaves ou contato inválidos, só desliga as notificações (nunca derruba o app). */
+function configure() {
+  if (!publicKey || !privateKey) return false;
+  try {
+    setVapidDetails(vapidSubject(), publicKey, privateKey);
+    return true;
+  } catch (e) {
+    console.error("Notificações push desligadas: configuração VAPID inválida.", e);
+    return false;
+  }
+}
+
+export const pushEnabled = configure();
 
 /**
  * Envia para todos os aparelhos das pessoas. Sem as chaves VAPID não faz nada.
