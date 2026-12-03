@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvatarUpload } from "@/components/avatar-upload";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { NotificationSettings } from "@/components/pwa";
 import { updateProfile } from "@/lib/actions/auth";
@@ -13,7 +14,8 @@ export default async function ProfilePage() {
     <div className="flex flex-col gap-6">
       <h1 className="text-3xl font-bold tracking-tight">Meu perfil</h1>
       <div className="card bg-base-100 shadow-sm">
-        <div className="card-body p-5 sm:p-6">
+        <div className="card-body p-5 sm:p-6 gap-6">
+          <AvatarUpload user={user} />
           <ActionForm action={updateProfile} className="flex flex-col gap-4">
             <label className="fieldset">
               <span className="fieldset-legend">Nome</span>

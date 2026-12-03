@@ -9,7 +9,8 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const session = await verifySession(request.cookies.get(SESSION_COOKIE)?.value);
 
-  if (pathname === "/sair") return NextResponse.next();
+  // O agendador da Vercel não tem sessão: a rota confere o CRON_SECRET sozinha.
+  if (pathname === "/sair" || pathname === "/api/agendador") return NextResponse.next();
 
   // Guarda para onde a pessoa ia (ex.: link de um evento) e volta depois do login.
   const here = pathname + search;

@@ -75,6 +75,13 @@ dividido contando com a pessoa): precisa falar com a organização.
 - **Notificações push** (ative no início ou em **Meu perfil**): vôlei novo no grupo, valor fechado no prazo, vaga
   liberada na lista de espera, pagamento confirmado ou recusado, "paguei" para conferir (para a organização),
   removido da lista e virou admin de um vôlei. No iPhone, só funcionam com o app instalado.
+- **Avisos agendados** (a cada 15 minutos, pelo agendador da Vercel): quando o **prazo fecha**, o valor congela
+  e quem está confirmado e ainda não pagou recebe "💰 Valor fechado"; no **dia do vôlei** (a partir das 7h, ou
+  2h antes de jogos bem cedo), quem está na lista recebe "🏐 Hoje tem vôlei!", com o valor para quem falta pagar.
+  Cada aviso sai uma vez só por vôlei.
+- **Foto de perfil** em **Meu perfil**: o aparelho recorta e reduz a foto (256×256, uns 20 KB) e ela fica no
+  próprio Postgres; aparece no menu, nas listas dos vôleis e no grupo.
+- **Tema** claro, escuro ou automático: no menu da foto (canto superior direito).
 
 ### Papéis
 
@@ -129,6 +136,7 @@ cp .env.example .env
 | `AUTH_SECRET` | sim | Assina o cookie de sessão. Gere com `openssl rand -base64 32` |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | para o seed | Superadmin criado pelo `npm run db:seed` (`SEED_ADMIN_NAME` e `SEED_ADMIN_WHATSAPP` são opcionais) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | não | Notificações push. Gere as chaves com `npx web-push generate-vapid-keys`; `VAPID_SUBJECT` é um `mailto:` de contato. Sem elas o app funciona, só não envia push |
+| `CRON_SECRET` | não (local) | Protege `/api/agendador`, chamado pelo agendador da Vercel. Gere com `openssl rand -hex 24`. Para rodar o agendador à mão: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/agendador` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | não | Envio de e-mail pelo Resend. Sem a chave, nenhum e-mail é enviado |
 
 O `.env` nunca vai para o Git (está no `.gitignore`); só o `.env.example` é versionado.
@@ -243,6 +251,8 @@ O plano gratuito da Vercel com o Neon (Postgres) é suficiente.
    - `AUTH_SECRET` (`openssl rand -base64 32`);
    - para notificações: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`. Gere um par
      novo para produção; não reaproveite o do desenvolvimento;
+   - `CRON_SECRET` (`openssl rand -hex 24`, tipo **Secret**): sem ele o agendador recebe 401 e os avisos de
+     prazo e de dia do vôlei não saem;
    - opcional: `RESEND_API_KEY` e `EMAIL_FROM`.
 4. Faça o deploy. O script `vercel-build` roda `prisma migrate deploy` (aplica as migrações pendentes) antes do
    `next build`.
@@ -253,6 +263,10 @@ O plano gratuito da Vercel com o Neon (Postgres) é suficiente.
    ```
 
 A partir daí, todo push na `main` publica em produção e todo PR gera um preview.
+
+O agendamento está no `vercel.json` (`schedules` → `avisos-do-volei`, a cada 15 minutos, chamando
+`/api/agendador`). Ele começa ativo só em produção; veja as execuções em **Project → Schedules**, onde também há
+**Run Schedule** para rodar na hora. No plano gratuito, cada execução pode atrasar até 15 minutos.
 
 ### Atualizando uma instalação que já existe
 
@@ -275,6 +289,8 @@ app/
   (app)/modelos/, perfil/             # modelos de vôlei; perfil e notificações
   (app)/admin/{eventos,usuarios,config}/   # só superadmin
   manifest.ts                         # manifest do PWA
+  api/agendador/                      # tarefas agendadas (protegida por CRON_SECRET)
+  api/avatar/[userId]/                # fotos de perfil (só com login)
 components/
   session-form.tsx date-time-picker.tsx    # formulário do vôlei e seletor de data/prazo
   session-card.tsx share-link.tsx app-nav.tsx pwa.tsx create-event-tour.tsx …
@@ -283,6 +299,7 @@ lib/
   queue.ts pricing.ts freeze.ts       # confirmados × espera, divisão do valor, congelamento no prazo
   cash.ts                             # caixa do grupo (calculado a partir dos vôleis)
   push.ts notify.ts                   # Web Push (no-op sem chaves VAPID) e os avisos de cada momento
+  scheduler.ts                        # prazo vencido → congela e avisa; "Hoje tem vôlei!"
   actions/*.ts                        # server actions (todas checam o papel no servidor)
   rate-limit.ts whatsapp.ts email.ts  # limite de tentativas; WhatsApp; e-mail opcional (Resend)
 public/sw.js, public/icons/           # service worker (recebe push, abre o vôlei) e ícones do app

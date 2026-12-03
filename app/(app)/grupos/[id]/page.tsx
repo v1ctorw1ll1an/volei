@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/avatar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -57,7 +58,7 @@ export default async function GroupPage({ params }: PageProps<"/grupos/[id]">) {
     }),
     db.groupMember.findMany({
       where: { groupId: group.id },
-      include: { user: { select: { id: true, name: true } } },
+      include: { user: { select: { id: true, name: true, avatarUpdatedAt: true } } },
       orderBy: [{ role: "asc" }, { createdAt: "asc" }],
     }),
     groupCash(group.id),
@@ -139,6 +140,7 @@ export default async function GroupPage({ params }: PageProps<"/grupos/[id]">) {
             const isCreator = m.userId === group.createdById;
             return (
               <li key={m.id} className="list-row items-center py-3 px-4">
+                <Avatar user={m.user} size="size-9" className="text-sm" />
                 <div className="list-col-grow min-w-0">
                   <span className={m.userId === user.id ? "font-semibold" : ""}>
                     {m.user.name}

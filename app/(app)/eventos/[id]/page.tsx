@@ -1,3 +1,4 @@
+import { Avatar } from "@/components/avatar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -39,8 +40,8 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
     include: {
       group: { select: { id: true, name: true } },
       createdBy: { select: { name: true } },
-      managers: { include: { user: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
-      signups: { include: { user: { select: { id: true, name: true, whatsapp: true } } } },
+      managers: { include: { user: { select: { id: true, name: true, avatarUpdatedAt: true } } }, orderBy: { createdAt: "asc" } },
+      signups: { include: { user: { select: { id: true, name: true, whatsapp: true, avatarUpdatedAt: true } } } },
     },
   });
   if (!session) notFound();
@@ -88,7 +89,10 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
   type Row = (typeof confirmed)[number];
   const renderRow = (s: Row, index: number, inConfirmed: boolean) => (
     <li key={s.id} className="list-row items-center py-3 px-4">
-      <div className="text-base-content/50 tabular-nums w-6 text-right">{index + 1}</div>
+      <div className="flex items-center gap-2.5">
+        <span className="text-base-content/50 tabular-nums text-sm w-5 text-right">{index + 1}</span>
+        <Avatar user={s.user} size="size-9" className="text-sm" />
+      </div>
       <div className="min-w-0 list-col-grow">
         <div className={`truncate ${s.userId === user.id ? "font-semibold" : ""}`}>
           {s.user.name}
@@ -450,7 +454,10 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
                 <li>{session.createdBy.name} <span className="text-base-content/60">(criou)</span></li>
                 {session.managers.map((m) => (
                   <li key={m.id} className="flex items-center justify-between gap-2">
-                    <span>{m.user.name}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Avatar user={m.user} size="size-6" className="text-[0.65rem]" />
+                      <span className="truncate">{m.user.name}</span>
+                    </span>
                     {owner && (
                       <ActionForm action={removeManager} hidden={{ sessionId: session.id, userId: m.userId }} inlineFeedback>
                         <SubmitButton className="btn btn-ghost btn-xs">Tirar admin</SubmitButton>

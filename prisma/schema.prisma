@@ -40,7 +40,10 @@ model User {
   mustChangePassword Boolean  @default(true)
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
+  // Muda a cada foto nova: entra na URL da foto (/api/avatar/<id>?v=...) para o cache.
+  avatarUpdatedAt    DateTime?
 
+  avatar           UserAvatar?
   signups          Signup[]
   confirmedSignups Signup[]          @relation("ConfirmedBy")
   createdSessions  GameSession[]
@@ -128,6 +131,8 @@ model GameSession {
   signupDeadline           DateTime
   // Congelado na primeira ação/visita depois do prazo; nulo enquanto o prazo não passou.
   finalPricePerPersonCents Int?
+  // Quando o aviso "hoje tem vôlei" foi enviado (uma vez por vôlei).
+  dayReminderSentAt        DateTime?
   createdById              String
   createdBy                User             @relation(fields: [createdById], references: [id])
   createdAt                DateTime         @default(now())
@@ -206,4 +211,13 @@ model AppSettings {
   darkTheme       String  @default("dark")
   // WhatsApp de suporte mostrado no login ("esqueci a senha"), opcional.
   supportWhatsapp String?
+}
+
+/// Foto de perfil, já recortada e reduzida no aparelho (256x256, ~20 KB).
+model UserAvatar {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Bytes
+  mimeType  String
+  updatedAt DateTime @updatedAt
 }

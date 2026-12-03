@@ -30,5 +30,7 @@ export async function syncFrozenPrice(sessionId: string, { recompute = false } =
     data: { finalPricePerPersonCents: price },
   });
   // Avisa só quando o valor fecha pela primeira vez (não a cada edição): "o valor fechou, pode pagar".
-  if (count > 0 && session.finalPricePerPersonCents == null && price != null) notifyPriceClosed(sessionId);
+  // Prazos vencidos há mais de um dia (vôleis antigos) não geram aviso.
+  const recent = Date.now() - session.signupDeadline.getTime() < 24 * 60 * 60 * 1000;
+  if (count > 0 && session.finalPricePerPersonCents == null && price != null && recent) notifyPriceClosed(sessionId);
 }

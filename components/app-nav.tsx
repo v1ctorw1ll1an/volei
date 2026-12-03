@@ -42,34 +42,36 @@ export function TopNav() {
   );
 }
 
-/** Barra inferior no celular, como num app. */
+/**
+ * Barra inferior no celular, como num app: a aba ativa ganha uma bolha em relevo que
+ * desliza até ela, e o ícone sobe para dentro da bolha (estilos em globals.css → .tabbar).
+ */
 export function BottomNav() {
   const pathname = usePathname();
+  const activeIndex = ITEMS.findIndex((i) => i.match(pathname));
   return (
-    <nav
-      className="sm:hidden fixed inset-x-0 bottom-0 z-30 border-t border-base-300/70 bg-base-100/90 backdrop-blur-lg"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-    >
-      <ul className="grid grid-cols-4">
+    <nav className="tabbar sm:hidden fixed inset-x-0 bottom-0 z-30" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <ul className="relative grid grid-cols-4">
+        <li
+          aria-hidden
+          className="tabbar-indicator"
+          style={{ transform: `translateX(${Math.max(activeIndex, 0) * 100}%)`, opacity: activeIndex < 0 ? 0 : 1 }}
+        >
+          <span className="tabbar-bubble" />
+        </li>
         {ITEMS.map((item) => {
           const active = item.match(pathname);
-          const primary = item.icon === "plus";
           return (
-            <li key={item.href}>
+            <li key={item.href} className="relative z-10">
               <Link
                 href={item.href}
-                className={`flex flex-col items-center gap-1 py-2.5 text-[0.7rem] font-medium transition-colors ${
-                  active ? "text-primary" : "text-base-content/60"
-                }`}
+                aria-current={active ? "page" : undefined}
+                className={`tabbar-item ${active ? "is-active" : ""}`}
               >
-                {primary ? (
-                  <span className="grid place-items-center size-9 -my-0.5 rounded-full bg-primary text-primary-content shadow-md">
-                    <Icon name={item.icon} className="size-5" />
-                  </span>
-                ) : (
+                <span className="tabbar-icon">
                   <Icon name={item.icon} />
-                )}
-                {item.label}
+                </span>
+                <span className="tabbar-label">{item.label}</span>
               </Link>
             </li>
           );

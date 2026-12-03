@@ -1,9 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Avatar } from "@/components/avatar";
 import { BottomNav, TopNav } from "@/components/app-nav";
 import { ServiceWorkerRegister } from "@/components/pwa";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { ThemeMenuRow, ThemeToggle } from "@/components/theme-toggle";
 import { getCurrentUser, isSuperadmin } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 
@@ -13,11 +14,6 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const [user, { clubName }] = await Promise.all([getCurrentUser(), getSettings()]);
   if (!user) redirect("/sair");
   const isSuper = isSuperadmin(user);
-  const initials = user.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join("");
 
   return (
     <>
@@ -32,15 +28,15 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <span className="font-semibold text-lg tracking-tight truncate">{clubName}</span>
           </Link>
           <TopNav />
-          <ThemeToggle />
+          <ThemeToggle className="hidden sm:block" />
           <div className="dropdown dropdown-end">
             <div
               tabIndex={0}
               role="button"
-              className="grid place-items-center size-9 rounded-full bg-primary/15 text-primary text-sm font-semibold cursor-pointer hover:bg-primary/25 transition-colors"
+              className="rounded-full cursor-pointer ring-2 ring-transparent hover:ring-primary/30 transition"
               aria-label={`Menu de ${user.name}`}
             >
-              {initials}
+              <Avatar user={user} size="size-10" className="text-sm" />
             </div>
             <ul tabIndex={0} className="dropdown-content menu bg-base-100 rounded-box z-10 mt-3 w-60 p-2 shadow-lg border border-base-300/60">
               <li className="menu-title">
@@ -60,6 +56,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
                   <li><Link href="/admin/config">Configurações</Link></li>
                 </>
               )}
+              <div className="divider my-1" />
+              <ThemeMenuRow />
               <div className="divider my-1" />
               <li><Link href="/perfil">Meu perfil e notificações</Link></li>
               <li><Link href="/trocar-senha">Trocar senha</Link></li>

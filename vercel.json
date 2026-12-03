@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "avisos-do-volei": {
+      "schedule": "*/15 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "path": "/api/agendador",
+      "requestMethod": "GET"
+    }
+  }
+}

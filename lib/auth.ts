@@ -13,6 +13,7 @@ export type CurrentUser = {
   whatsapp: string | null;
   role: Role;
   mustChangePassword: boolean;
+  avatarUpdatedAt: Date | null;
 };
 
 export function isSuperadmin(user: Pick<CurrentUser, "role">) {
@@ -67,6 +68,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       role: true,
       mustChangePassword: true,
       active: true,
+      avatarUpdatedAt: true,
     },
   });
   if (!user || !user.active) return null;
@@ -77,6 +79,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     whatsapp: user.whatsapp,
     role: user.role,
     mustChangePassword: user.mustChangePassword,
+    avatarUpdatedAt: user.avatarUpdatedAt,
   };
 });
 
