@@ -3,6 +3,22 @@
   themes: all;
 }
 
+/* Responsividade: selos nunca quebram linha por dentro; campos (fieldset é grid)
+   podem encolher abaixo da largura do conteúdo em vez de empurrar a página. */
+.badge {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+}
+.fieldset,
+.fieldset > * {
+  min-width: 0;
+}
+/* Textos de ajuda dos campos quebram linha (o daisyUI deixa em uma linha só). */
+.fieldset .label {
+  white-space: normal;
+}
+
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
@@ -60,3 +76,18 @@
 .volei-tour .driver-popover-arrow-side-right { border-right-color: var(--color-base-100); }
 .volei-tour .driver-popover-arrow-side-top { border-top-color: var(--color-base-100); }
 .volei-tour .driver-popover-arrow-side-bottom { border-bottom-color: var(--color-base-100); }
+
+/* Rodapé do tutorial em telas estreitas: nada quebra no meio; se faltar espaço,
+   o "Passo X de Y" fica numa linha e os botões na de baixo. */
+.volei-tour .driver-popover-footer {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.volei-tour .driver-popover-progress-text,
+.volei-tour .driver-popover-footer-btn {
+  white-space: nowrap;
+}
+.volei-tour .driver-popover-navigation-btns {
+  margin-left: auto;
+  gap: 0.25rem;
+}

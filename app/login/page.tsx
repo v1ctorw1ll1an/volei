@@ -16,13 +16,13 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <main className="flex flex-1 items-center justify-center p-4">
       <div className="card bg-base-100 w-full max-w-sm shadow-md">
         <div className="card-body">
-          <h1 className="text-2xl font-bold text-center">🏐 {clubName}</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-center">🏐 {clubName}</h1>
           <p className="text-center text-sm text-base-content/70 mb-2">
             {fromEvent
               ? "Você recebeu o link de um evento. Entre ou crie sua conta para ver e entrar na lista."
               : "Entre com seu e-mail e senha."}
           </p>
-          <ActionForm action={login} hidden={{ next: next ?? "" }} className="flex flex-col gap-3">
+          <ActionForm action={login} hidden={{ next: next ?? "" }} className="flex flex-col gap-4">
             <label className="floating-label">
               <span>E-mail</span>
               <input name="email" type="email" autoComplete="email" required placeholder="E-mail" className="input w-full" />

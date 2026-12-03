@@ -5,23 +5,55 @@ import "driver.js/dist/driver.css";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
 
-// Tutorial guiado (tela escurecida + destaque) de como criar um evento.
-// Parte 1 roda na página inicial; parte 2 no formulário de novo evento.
+// Tutorial guiado (tela escurecida + destaque) de como organizar um vôlei.
+// Parte "inicio" roda na página inicial; quem ainda não tem grupo passa pela parte
+// "grupo" (criar o grupo) antes da parte "formulario" (o vôlei em si).
 
 const DONE_KEY = "volei-tutorial-criar-evento";
+// Marca, durante o tutorial, que a pessoa passou pela criação do grupo (muda a contagem de passos).
+const VIA_GROUP_KEY = "volei-tutorial-via-grupo";
 const FORM_URL = "/eventos/novo?tutorial=1";
-const TOTAL_STEPS = 10;
+const GROUP_URL = "/grupos/novo?organizar=1&tutorial=1";
+const START_STEPS = 2;
+const GROUP_STEPS = 2;
+const FORM_STEPS = 10;
 
-type Part = "inicio" | "formulario";
+type Part = "inicio" | "grupo" | "formulario";
 
-function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
+function buildSteps(part: Part, hasGroup: boolean, next: () => void): DriveStep[] {
   if (part === "inicio") {
+    if (!hasGroup) {
+      return [
+        {
+          popover: {
+            title: "Vamos organizar um vôlei 🏐",
+            description:
+              "Todo vôlei acontece dentro de um <b>grupo</b> — a turma que joga junto. Primeiro você cria o grupo, " +
+              "depois marca o jogo e manda o link. Use <b>Próximo</b> para avançar ou o <b>×</b> para sair.",
+          },
+        },
+        {
+          element: '[data-tour="novo-evento"]',
+          disableActiveInteraction: true,
+          popover: {
+            title: "Primeiro, o grupo",
+            description:
+              "Você ainda não está em nenhum grupo. Ao tocar em <b>Organizar vôlei</b> você cria o grupo antes — " +
+              "ele organiza as finanças (o caixa do grupo) e guarda o histórico dos vôleis.",
+            side: "bottom",
+            align: "end",
+            nextBtnText: "Criar o grupo →",
+            onNextClick: next,
+          },
+        },
+      ];
+    }
     return [
       {
         popover: {
-          title: "Vamos criar um evento 🏐",
+          title: "Vamos organizar um vôlei 🏐",
           description:
-            "Em poucos passos você marca um jogo e manda o link para a turma entrar na lista. " +
+            "Em poucos passos você marca um jogo num dos seus grupos e manda o link para a turma entrar na lista. " +
             "Use <b>Próximo</b> para avançar ou o <b>×</b> para sair do tutorial.",
         },
       },
@@ -30,16 +62,52 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
         disableActiveInteraction: true,
         popover: {
           title: "Comece por aqui",
-          description: "O botão <b>+ Novo evento</b> abre o formulário. Vamos até lá?",
+          description: "O botão <b>Organizar vôlei</b> abre o formulário. Vamos até lá?",
           side: "bottom",
           align: "end",
           nextBtnText: "Abrir formulário →",
-          onNextClick: goToForm,
+          onNextClick: next,
+        },
+      },
+    ];
+  }
+  if (part === "grupo") {
+    return [
+      {
+        element: '[data-tour="grupo-nome"]',
+        popover: {
+          title: "Dê um nome ao grupo",
+          description:
+            "É a turma, ex.: <i>Vôlei da firma</i>. O grupo guarda o <b>caixa</b> (a sobra de quem entra depois do " +
+            "prazo) e o histórico de todos os vôleis. A turma entra pelo link do grupo ou de um vôlei.",
+          side: "bottom",
+        },
+      },
+      {
+        element: '[data-tour="grupo-criar"]',
+        popover: {
+          title: "Crie e siga para o vôlei",
+          description:
+            "Toque em <b>Criar grupo e organizar vôlei</b>: você volta para o formulário do vôlei, já com o grupo " +
+            "escolhido, e o tutorial continua de lá.",
+          side: "top",
+          doneBtnText: "Entendi!",
         },
       },
     ];
   }
   return [
+    {
+      element: '[data-tour="grupo"]',
+      disableActiveInteraction: true,
+      popover: {
+        title: "O grupo do vôlei",
+        description:
+          "O vôlei fica neste grupo: quem entrar pelo link passa a fazer parte dele, e o caixa do grupo pode " +
+          "ajudar a pagar a quadra.",
+        side: "bottom",
+      },
+    },
     {
       element: '[data-tour="modelos"]',
       disableActiveInteraction: true,
@@ -55,7 +123,7 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
       element: '[data-tour="titulo"]',
       popover: {
         title: "Dê um nome",
-        description: "É o que a turma vê no link e na lista de eventos. Ex.: <i>Vôlei de quinta</i>.",
+        description: "É o que a turma vê no link e na lista de vôleis. Ex.: <i>Vôlei de quinta</i>.",
         side: "bottom",
       },
     },
@@ -66,8 +134,19 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
     {
       element: '[data-tour="data"]',
       popover: {
-        title: "Data e hora",
-        description: "Quando o jogo começa (horário de Brasília).",
+        title: "Data e hora do jogo",
+        description: "Toque para abrir o calendário e escolher o dia e o horário (horário de Brasília).",
+        side: "bottom",
+      },
+    },
+    {
+      element: '[data-tour="prazo"]',
+      popover: {
+        title: "Prazo para entrar",
+        description:
+          "Até quando a turma entra na lista. No prazo o valor é dividido por quem está na lista e congela — " +
+          "só então os participantes veem quanto pagam. Quem entrar depois paga o mesmo valor e a sobra vai " +
+          "para o caixa do grupo. Use os atalhos, como <i>1 dia antes</i>.",
         side: "bottom",
       },
     },
@@ -86,8 +165,8 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
       popover: {
         title: "Valor da quadra",
         description:
-          "Informe o <b>total</b> da quadra. O app divide entre os confirmados e mostra o valor por pessoa, " +
-          "atualizado a cada entrada ou saída.",
+          "Informe o <b>total</b> da quadra. Até o prazo só a organização vê a estimativa por pessoa; no prazo " +
+          "o valor fecha para todos.",
         side: "top",
       },
     },
@@ -95,7 +174,7 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
       element: '[data-tour="observacoes"]',
       popover: {
         title: "Observações",
-        description: "Chave PIX, o que levar, regras do jogo… Aparece na página do evento.",
+        description: "Chave PIX, o que levar, regras do jogo… Aparece na página do vôlei.",
         side: "top",
       },
     },
@@ -104,8 +183,8 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
       popover: {
         title: "Pronto!",
         description:
-          "Toque em <b>Criar evento</b>. Na página do evento, use <b>Compartilhar</b> para mandar o link " +
-          "no WhatsApp: quem abrir faz login ou cadastro, entra na lista e marca “paguei” pelo app.",
+          "Toque em <b>Organizar vôlei</b> (você já entra na lista). Na página do vôlei, use os botões de " +
+          "convite para mandar o link no WhatsApp: quem abrir faz login ou cadastro, entra na lista e no grupo.",
         side: "top",
         doneBtnText: "Entendi!",
       },
@@ -113,17 +192,30 @@ function buildSteps(part: Part, goToForm: () => void): DriveStep[] {
   ];
 }
 
-export function CreateEventTour({ part, autoStart = false }: { part: Part; autoStart?: boolean }) {
+export function CreateEventTour({
+  part,
+  autoStart = false,
+  hasGroup = true,
+}: {
+  part: Part;
+  autoStart?: boolean;
+  /** Na página inicial: se a pessoa já está em algum grupo (senão o tutorial passa por criar um). */
+  hasGroup?: boolean;
+}) {
   const router = useRouter();
   const tour = useRef<Driver | null>(null);
 
   const start = useCallback(() => {
     tour.current?.destroy();
-    const offset = part === "inicio" ? 0 : 2;
+    if (part === "inicio") sessionStorage.removeItem(VIA_GROUP_KEY);
+    const viaGroup = part === "grupo" || (part === "formulario" && sessionStorage.getItem(VIA_GROUP_KEY) === "1");
+    if (part === "grupo") sessionStorage.setItem(VIA_GROUP_KEY, "1");
+    const total = START_STEPS + (viaGroup || (part === "inicio" && !hasGroup) ? GROUP_STEPS : 0) + FORM_STEPS;
+    const offset = part === "inicio" ? 0 : part === "grupo" ? START_STEPS : START_STEPS + (viaGroup ? GROUP_STEPS : 0);
     const d = driver({
-      steps: buildSteps(part, () => {
+      steps: buildSteps(part, hasGroup, () => {
         d.destroy();
-        router.push(FORM_URL);
+        router.push(hasGroup ? FORM_URL : GROUP_URL);
       }),
       showProgress: true,
       popoverClass: "volei-tour",
@@ -135,20 +227,27 @@ export function CreateEventTour({ part, autoStart = false }: { part: Part; autoS
       prevBtnText: "← Voltar",
       doneBtnText: "Concluir",
       onPopoverRender: (popover, { state }) => {
-        popover.progress.textContent = `Passo ${offset + (state.activeIndex ?? 0) + 1} de ${TOTAL_STEPS}`;
+        popover.progress.textContent = `Passo ${offset + (state.activeIndex ?? 0) + 1} de ${total}`;
       },
-      onDestroyed: () => localStorage.setItem(DONE_KEY, "1"),
+      onDestroyed: () => {
+        localStorage.setItem(DONE_KEY, "1");
+        if (part === "formulario") sessionStorage.removeItem(VIA_GROUP_KEY);
+      },
     });
     tour.current = d;
     d.drive();
-  }, [part, router]);
+  }, [part, hasGroup, router]);
 
   useEffect(() => {
     // Na página inicial, abre sozinho no primeiro acesso de quem organiza.
     const firstVisit = part === "inicio" && !localStorage.getItem(DONE_KEY);
     if (!autoStart && !firstVisit) return;
     // Tira o ?tutorial da URL para não reabrir ao recarregar.
-    if (autoStart) window.history.replaceState(null, "", window.location.pathname);
+    if (autoStart) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tutorial");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
     const timer = setTimeout(start, 300);
     return () => clearTimeout(timer);
   }, [autoStart, part, start]);

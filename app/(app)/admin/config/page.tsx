@@ -37,11 +37,11 @@ export default async function ConfigPage() {
   const settings = await getSettings();
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">Configurações</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="text-3xl font-bold tracking-tight">Configurações</h1>
       <div className="card bg-base-100 shadow-sm">
-        <div className="card-body p-4">
-          <ActionForm action={saveSettings} className="flex flex-col gap-4">
+        <div className="card-body p-5 sm:p-6">
+          <ActionForm action={saveSettings} className="flex flex-col gap-6">
             <label className="fieldset">
               <span className="fieldset-legend">Nome do clube</span>
               <input name="clubName" required defaultValue={settings.clubName} className="input w-full" />

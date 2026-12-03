@@ -1,6 +1,7 @@
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { saveTemplate } from "@/lib/actions/templates";
-import { centsToInput, WEEKDAYS } from "@/lib/format";
+import { WeeklyScheduleFields } from "@/components/date-time-picker";
+import { centsToInput } from "@/lib/format";
 
 export type TemplateFormValues = {
   id?: string;
@@ -15,7 +16,7 @@ export type TemplateFormValues = {
 
 export function TemplateForm({ values }: { values: TemplateFormValues }) {
   return (
-    <ActionForm action={saveTemplate} hidden={{ id: values.id ?? "" }} className="flex flex-col gap-3">
+    <ActionForm action={saveTemplate} hidden={{ id: values.id ?? "" }} className="flex flex-col gap-4">
       <label className="fieldset">
         <span className="fieldset-legend">Nome do modelo</span>
         <input name="name" required defaultValue={values.name} className="input w-full" placeholder="Quinta à noite" />
@@ -24,20 +25,8 @@ export function TemplateForm({ values }: { values: TemplateFormValues }) {
         <span className="fieldset-legend">Local</span>
         <input name="location" required defaultValue={values.location} className="input w-full" placeholder="Quadra do clube" />
       </label>
+      <WeeklyScheduleFields weekday={values.weekday} time={values.time} />
       <div className="grid grid-cols-2 gap-3">
-        <label className="fieldset">
-          <span className="fieldset-legend">Dia da semana</span>
-          <select name="weekday" defaultValue={values.weekday ?? ""} className="select w-full">
-            <option value="">—</option>
-            {WEEKDAYS.map((d, i) => (
-              <option key={d} value={i}>{d}</option>
-            ))}
-          </select>
-        </label>
-        <label className="fieldset">
-          <span className="fieldset-legend">Horário</span>
-          <input name="time" type="time" defaultValue={values.time ?? ""} className="input w-full" />
-        </label>
         <label className="fieldset">
           <span className="fieldset-legend">Vagas</span>
           <input

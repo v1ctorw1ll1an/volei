@@ -27,13 +27,13 @@ export default async function UsersPage() {
   const users = await db.user.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] });
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">Pessoas ({users.filter((u) => u.active).length})</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="text-3xl font-bold tracking-tight">Pessoas ({users.filter((u) => u.active).length})</h1>
 
       <details className="collapse collapse-arrow bg-base-100 shadow-sm">
         <summary className="collapse-title font-semibold">+ Cadastrar pessoa</summary>
         <div className="collapse-content">
-          <ActionForm action={createUser} className="flex flex-col gap-3">
+          <ActionForm action={createUser} className="flex flex-col gap-4">
             <input name="name" required placeholder="Nome" className="input w-full" />
             <input name="email" type="email" required placeholder="E-mail" className="input w-full" />
             <input
@@ -61,7 +61,7 @@ export default async function UsersPage() {
         </div>
       </details>
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-3">
         {users.map((u) => (
           <li key={u.id}>
             <details className={`collapse collapse-arrow bg-base-100 shadow-sm ${u.active ? "" : "opacity-60"}`}>
@@ -78,7 +78,7 @@ export default async function UsersPage() {
                   {u.whatsapp && ` · ${formatWhatsapp(u.whatsapp)}`}
                 </div>
               </summary>
-              <div className="collapse-content flex flex-col gap-4">
+              <div className="collapse-content flex flex-col gap-6">
                 {u.whatsapp && (
                   <a
                     href={whatsappLink(u.whatsapp)}
@@ -89,7 +89,7 @@ export default async function UsersPage() {
                     Abrir WhatsApp
                   </a>
                 )}
-                <ActionForm action={updateUser} hidden={{ id: u.id }} className="flex flex-col gap-2">
+                <ActionForm action={updateUser} hidden={{ id: u.id }} className="flex flex-col gap-3">
                   <input name="name" required defaultValue={u.name} className="input input-sm w-full" />
                   <input name="email" type="email" required defaultValue={u.email} className="input input-sm w-full" />
                   <input
@@ -104,7 +104,7 @@ export default async function UsersPage() {
                   <SubmitButton className="btn btn-sm">Salvar dados</SubmitButton>
                 </ActionForm>
                 {u.id !== me.id && (
-                  <ActionForm action={resetPassword} hidden={{ id: u.id }} className="flex flex-col gap-2">
+                  <ActionForm action={resetPassword} hidden={{ id: u.id }} className="flex flex-col gap-3">
                     <span className="text-sm font-medium">Definir senha provisória</span>
                     <div className="join w-full">
                       <input

@@ -11,10 +11,23 @@ const geistSans = Geist({
 
 export async function generateMetadata(): Promise<Metadata> {
   const { clubName } = await getSettings();
-  return { title: { default: clubName, template: `%s · ${clubName}` } };
+  return {
+    title: { default: clubName, template: `%s · ${clubName}` },
+    applicationName: clubName,
+    appleWebApp: { capable: true, title: clubName, statusBarStyle: "black-translucent" },
+    icons: {
+      icon: [{ url: "/icons/favicon-48.png", sizes: "48x48", type: "image/png" }],
+      apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+    },
+  };
 }
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#4f46e5",
+};
 
 // Roda antes da pintura: escolhe o tema claro/escuro (preferência salva ou do sistema).
 // data-theme é controlado só por este script; o React apenas informa os temas em data-light/data-dark.

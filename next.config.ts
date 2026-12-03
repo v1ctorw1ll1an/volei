@@ -4,6 +4,19 @@ import type { NextConfig } from "next";
 const OLD_EVENT_ROOTS = ["sessoes", "agendas"];
 
 const nextConfig: NextConfig = {
+  async headers() {
+    return [
+      {
+        // O service worker nunca fica em cache, para as atualizações chegarem logo.
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
       ...OLD_EVENT_ROOTS.flatMap((old) => [

@@ -18,6 +18,11 @@ enum SessionStatus {
   CANCELED
 }
 
+enum GroupRole {
+  ADMIN
+  MEMBER
+}
+
 enum PaymentStatus {
   UNPAID
   PENDING
@@ -40,7 +45,50 @@ model User {
   confirmedSignups Signup[]          @relation("ConfirmedBy")
   createdSessions  GameSession[]
   templates        SessionTemplate[]
-  eventBlocks      EventBlock[]
+  createdGroups    Group[]
+  groupMemberships GroupMember[]
+  managedSessions  EventManager[]
+  removals         SignupRemoval[]   @relation("Removed")
+  removalsDone     SignupRemoval[]   @relation("RemovedBy")
+  pushSubscriptions PushSubscription[]
+}
+
+/// Aparelho (navegador/app instalado) que recebe notificações push de uma pessoa.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Grupo do vôlei: as pessoas entram pelo link e organizam vôleis dentro dele.
+model Group {
+  id          String   @id @default(cuid())
+  name        String
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  members  GroupMember[]
+  sessions GameSession[]
+}
+
+model GroupMember {
+  id        String    @id @default(cuid())
+  groupId   String
+  group     Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      GroupRole @default(MEMBER)
+  createdAt DateTime  @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
 }
 
 model SessionTemplate {
@@ -63,6 +111,8 @@ model SessionTemplate {
 
 model GameSession {
   id                       String           @id @default(cuid())
+  groupId                  String
+  group                    Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
   templateId               String?
   template                 SessionTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   title                    String
@@ -70,19 +120,25 @@ model GameSession {
   startsAt                 DateTime
   capacity                 Int?
   courtPriceCents          Int
+  // Quanto do caixa do grupo abate o valor da quadra neste vôlei.
+  cashUsedCents            Int              @default(0)
   notes                    String           @default("")
   status                   SessionStatus    @default(OPEN)
-  // Gravado ao fechar a sessão para o valor não mudar depois.
+  // Prazo para entrar: depois dele o valor por pessoa congela (quem entra depois paga o mesmo).
+  signupDeadline           DateTime
+  // Congelado na primeira ação/visita depois do prazo; nulo enquanto o prazo não passou.
   finalPricePerPersonCents Int?
   createdById              String
   createdBy                User             @relation(fields: [createdById], references: [id])
   createdAt                DateTime         @default(now())
 
-  signups Signup[]
-  blocks  EventBlock[]
+  signups  Signup[]
+  managers EventManager[]
+  removals SignupRemoval[]
 
   @@index([startsAt])
   @@index([createdById])
+  @@index([groupId])
 }
 
 model Signup {
@@ -105,8 +161,8 @@ model Signup {
   @@index([userId])
 }
 
-/// Pessoa bloqueada pelo organizador em um evento (não consegue abrir nem entrar).
-model EventBlock {
+/// Admin do vôlei, escolhido por quem criou (além do próprio criador).
+model EventManager {
   id        String      @id @default(cuid())
   sessionId String
   session   GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -115,6 +171,22 @@ model EventBlock {
   createdAt DateTime    @default(now())
 
   @@unique([sessionId, userId])
+  @@index([userId])
+}
+
+/// Histórico de quem foi removido da lista pela organização.
+model SignupRemoval {
+  id            String        @id @default(cuid())
+  sessionId     String
+  session       GameSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User          @relation("Removed", fields: [userId], references: [id], onDelete: Cascade)
+  removedById   String?
+  removedBy     User?         @relation("RemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+  paymentStatus PaymentStatus
+  createdAt     DateTime      @default(now())
+
+  @@index([sessionId])
 }
 
 /// Tentativas de login/cadastro, para limitar abuso (chave: "login-ip:1.2.3.4", etc.).

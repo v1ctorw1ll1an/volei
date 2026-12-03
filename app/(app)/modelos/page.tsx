@@ -13,9 +13,9 @@ export default async function TemplatesPage() {
   });
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Meus modelos</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Meus modelos</h1>
         <Link href="/modelos/novo" className="btn btn-primary btn-sm">+ Novo modelo</Link>
       </div>
       <p className="text-sm text-base-content/70">

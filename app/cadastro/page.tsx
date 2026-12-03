@@ -14,9 +14,9 @@ export default async function SignupPage({ searchParams }: PageProps<"/cadastro"
     <main className="flex flex-1 items-center justify-center p-4">
       <div className="card bg-base-100 w-full max-w-sm shadow-md">
         <div className="card-body">
-          <h1 className="text-2xl font-bold text-center">🏐 {clubName}</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-center">🏐 {clubName}</h1>
           <p className="text-center text-sm text-base-content/70 mb-2">Crie sua conta — leva um minuto.</p>
-          <ActionForm action={signup} hidden={{ next: next ?? "" }} className="flex flex-col gap-3">
+          <ActionForm action={signup} hidden={{ next: next ?? "" }} className="flex flex-col gap-4">
             <label className="floating-label">
               <span>Nome</span>
               <input name="name" autoComplete="name" required maxLength={80} placeholder="Nome" className="input w-full" />

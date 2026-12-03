@@ -1,13 +1,10 @@
 import type { PaymentStatus, SessionStatus } from "@/lib/generated/prisma/client";
 import { splitQueue } from "@/lib/queue";
-import { sessionPricePerPerson } from "@/lib/pricing";
+import { type PricedSession, sessionPricePerPerson } from "@/lib/pricing";
 
 type SignupLike = { userId: string; sortKey: Date; createdAt: Date; paymentStatus: PaymentStatus };
 
-type SessionLike<T extends SignupLike> = {
-  capacity: number | null;
-  courtPriceCents: number;
-  finalPricePerPersonCents: number | null;
+type SessionLike<T extends SignupLike> = PricedSession & {
   status: SessionStatus;
   signups: T[];
 };
@@ -15,7 +12,7 @@ type SessionLike<T extends SignupLike> = {
 /** Resumo de um evento do ponto de vista de um usuário. */
 export function describeSession<T extends SignupLike>(session: SessionLike<T>, userId: string) {
   const { confirmed, waitlist } = splitQueue(session.signups, session.capacity);
-  const price = sessionPricePerPerson(session, confirmed.length);
+  const { price, frozen } = sessionPricePerPerson(session, session.signups);
   const confirmedIdx = confirmed.findIndex((s) => s.userId === userId);
   const waitIdx = waitlist.findIndex((s) => s.userId === userId);
   const mine =
@@ -25,12 +22,12 @@ export function describeSession<T extends SignupLike>(session: SessionLike<T>, u
         ? { state: "wait" as const, signup: waitlist[waitIdx], position: waitIdx + 1 }
         : null;
   const spotsLeft = session.capacity == null ? null : Math.max(0, session.capacity - confirmed.length);
-  return { confirmed, waitlist, price, mine, spotsLeft };
+  return { confirmed, waitlist, price, frozen, mine, spotsLeft };
 }
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   OPEN: "Aberto",
-  CLOSED: "Fechado",
+  CLOSED: "Inscrições encerradas",
   CANCELED: "Cancelado",
 };
 

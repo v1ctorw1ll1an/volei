@@ -19,9 +19,19 @@ export function isSuperadmin(user: Pick<CurrentUser, "role">) {
   return user.role === "SUPERADMIN";
 }
 
-/** Quem pode editar um evento: o criador ou um superadmin. */
-export function canManage(user: Pick<CurrentUser, "id" | "role">, event: { createdById: string }) {
+type UserRef = Pick<CurrentUser, "id" | "role">;
+
+/** Quem criou o vôlei (ou superadmin): além de organizar, escolhe os admins e exclui. */
+export function isOwner(user: UserRef, event: { createdById: string }) {
   return isSuperadmin(user) || event.createdById === user.id;
+}
+
+/** Quem organiza um vôlei: quem criou, os admins escolhidos por ele, ou um superadmin. */
+export function canManage(
+  user: UserRef,
+  event: { createdById: string; managers: { userId: string }[] },
+) {
+  return isOwner(user, event) || event.managers.some((m) => m.userId === user.id);
 }
 
 export function hashPassword(password: string) {
@@ -109,11 +119,45 @@ export async function requireAuth(options: { superadmin?: boolean } = {}): Promi
   return user;
 }
 
-/** Para server actions: exige ser o criador do evento ou superadmin. */
+/** Para server actions: exige organizar o vôlei (criador, admin do vôlei ou superadmin). */
 export async function requireManager(sessionId: string) {
   const user = await requireAuth();
-  const event = await db.gameSession.findUnique({ where: { id: sessionId } });
-  if (!event) throw new AuthError("Evento não encontrado.");
-  if (!canManage(user, event)) throw new AuthError("Só quem criou o evento pode fazer isso.");
+  const event = await db.gameSession.findUnique({
+    where: { id: sessionId },
+    include: { managers: { select: { userId: true } } },
+  });
+  if (!event) throw new AuthError("Vôlei não encontrado.");
+  if (!canManage(user, event)) throw new AuthError("Só quem organiza o vôlei pode fazer isso.");
   return { user, event };
+}
+
+/** Para server actions: exige ser quem criou o vôlei (ou superadmin). */
+export async function requireOwner(sessionId: string) {
+  const { user, event } = await requireManager(sessionId);
+  if (!isOwner(user, event)) throw new AuthError("Só quem criou o vôlei pode fazer isso.");
+  return { user, event };
+}
+
+/** Participação no grupo (null se não for membro). */
+export function getMembership(groupId: string, userId: string) {
+  return db.groupMember.findUnique({ where: { groupId_userId: { groupId, userId } } });
+}
+
+/** Para server actions: exige ser membro do grupo (superadmin passa sempre). */
+export async function requireMember(groupId: string) {
+  const user = await requireAuth();
+  const group = await db.group.findUnique({ where: { id: groupId } });
+  if (!group) throw new AuthError("Grupo não encontrado.");
+  const membership = await getMembership(groupId, user.id);
+  if (!membership && !isSuperadmin(user)) throw new AuthError("Entre no grupo primeiro.");
+  return { user, group, membership };
+}
+
+/** Admin do grupo: quem criou o grupo, quem foi promovido ou um superadmin. */
+export async function requireGroupAdmin(groupId: string) {
+  const ctx = await requireMember(groupId);
+  if (ctx.membership?.role !== "ADMIN" && !isSuperadmin(ctx.user)) {
+    throw new AuthError("Só quem administra o grupo pode fazer isso.");
+  }
+  return ctx;
 }

@@ -2,12 +2,25 @@
 
 import { useState } from "react";
 
-/** Botões para compartilhar o link do evento (WhatsApp, copiar, compartilhar nativo do celular). */
-export function ShareEvent({ eventId, title, when }: { eventId: string; title: string; when: string }) {
+/** Botões para compartilhar um link do app (WhatsApp, copiar, compartilhar nativo do celular). */
+export function ShareLink({
+  path,
+  title,
+  message,
+  heading,
+  description,
+}: {
+  path: string;
+  title: string;
+  /** Texto que vai antes do link na mensagem. */
+  message: string;
+  heading: string;
+  description: string;
+}) {
   const [copied, setCopied] = useState(false);
 
-  const url = () => `${window.location.origin}/eventos/${eventId}`;
-  const text = () => `🏐 ${title} — ${when}\nEntre na lista pelo link:`;
+  const url = () => `${window.location.origin}${path}`;
+  const text = () => message;
 
   async function copy() {
     await navigator.clipboard.writeText(url());
@@ -29,12 +42,10 @@ export function ShareEvent({ eventId, title, when }: { eventId: string; title: s
 
   return (
     <div className="card bg-base-100 shadow-sm" data-tour="compartilhar">
-      <div className="card-body p-4 gap-3">
+      <div className="card-body p-5 sm:p-6 gap-3">
         <div>
-          <h2 className="font-semibold">Convide a turma</h2>
-          <p className="text-sm text-base-content/70">
-            Quem abrir o link faz login ou cadastro e entra na lista.
-          </p>
+          <h2 className="font-semibold">{heading}</h2>
+          <p className="text-sm text-base-content/70">{description}</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <a

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { NotificationSettings } from "@/components/pwa";
 import { updateProfile } from "@/lib/actions/auth";
 import { requireUser } from "@/lib/auth";
 import { formatWhatsapp } from "@/lib/whatsapp";
@@ -9,11 +10,11 @@ export const metadata = { title: "Meu perfil" };
 export default async function ProfilePage() {
   const user = await requireUser();
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">Meu perfil</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="text-3xl font-bold tracking-tight">Meu perfil</h1>
       <div className="card bg-base-100 shadow-sm">
-        <div className="card-body p-4">
-          <ActionForm action={updateProfile} className="flex flex-col gap-3">
+        <div className="card-body p-5 sm:p-6">
+          <ActionForm action={updateProfile} className="flex flex-col gap-4">
             <label className="fieldset">
               <span className="fieldset-legend">Nome</span>
               <input name="name" required maxLength={80} defaultValue={user.name} className="input w-full" />
@@ -38,6 +39,7 @@ export default async function ProfilePage() {
           </ActionForm>
         </div>
       </div>
+      <NotificationSettings />
       <Link href="/trocar-senha" className="link text-sm">Trocar senha</Link>
     </div>
   );

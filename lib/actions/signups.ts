@@ -3,15 +3,26 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { isSuperadmin, requireAuth, requireManager } from "@/lib/auth";
+import { requireAuth, requireManager } from "@/lib/auth";
 import { type ActionResult, toActionError, UserError } from "@/lib/action-result";
+import { syncFrozenPrice } from "@/lib/freeze";
+import {
+  confirmedUserIds,
+  notifyPaidMarked,
+  notifyPayment,
+  notifyPromotedSince,
+  notifyRemoved,
+} from "@/lib/notify";
+import { deadlinePassed } from "@/lib/pricing";
 import { splitQueue } from "@/lib/queue";
 
 const id = z.string().min(1);
 
+/** Busca o vôlei, gravando antes o valor congelado se o prazo acabou de passar. */
 async function getSession(sessionId: string) {
+  await syncFrozenPrice(sessionId);
   const session = await db.gameSession.findUnique({ where: { id: sessionId } });
-  if (!session) throw new UserError("Evento não encontrado.");
+  if (!session) throw new UserError("Vôlei não encontrado.");
   return session;
 }
 
@@ -20,6 +31,7 @@ async function manageSignup(signupId: string) {
   const signup = await db.signup.findUnique({ where: { id: signupId } });
   if (!signup) throw new UserError("Inscrição não encontrada.");
   const { user, event } = await requireManager(signup.sessionId);
+  await syncFrozenPrice(signup.sessionId);
   return { signup, user, event };
 }
 
@@ -34,16 +46,20 @@ export async function joinSession(_prev: ActionResult, formData: FormData): Prom
   try {
     const me = await requireAuth();
     const session = await getSession(id.parse(formData.get("sessionId")));
-    const blocked = await db.eventBlock.findUnique({
-      where: { sessionId_userId: { sessionId: session.id, userId: me.id } },
-    });
-    if (blocked) throw new UserError("Você não tem acesso a este evento.");
-    if (session.status !== "OPEN") throw new UserError("As inscrições deste evento estão fechadas.");
-    await db.signup.upsert({
-      where: { sessionId_userId: { sessionId: session.id, userId: me.id } },
-      update: {},
-      create: { sessionId: session.id, userId: me.id },
-    });
+    if (session.status !== "OPEN") throw new UserError("As inscrições deste vôlei estão encerradas.");
+    // Entrar num vôlei pelo link também coloca a pessoa no grupo.
+    await db.$transaction([
+      db.groupMember.upsert({
+        where: { groupId_userId: { groupId: session.groupId, userId: me.id } },
+        update: {},
+        create: { groupId: session.groupId, userId: me.id },
+      }),
+      db.signup.upsert({
+        where: { sessionId_userId: { sessionId: session.id, userId: me.id } },
+        update: {},
+        create: { sessionId: session.id, userId: me.id },
+      }),
+    ]);
     return done();
   } catch (e) {
     return toActionError(e);
@@ -54,15 +70,21 @@ export async function leaveSession(_prev: ActionResult, formData: FormData): Pro
   try {
     const me = await requireAuth();
     const session = await getSession(id.parse(formData.get("sessionId")));
-    if (session.status !== "OPEN") throw new UserError("O evento já foi fechado. Fale com quem organiza.");
+    if (session.status !== "OPEN") throw new UserError("As inscrições foram encerradas. Fale com quem organiza.");
     const signup = await db.signup.findUnique({
       where: { sessionId_userId: { sessionId: session.id, userId: me.id } },
     });
     if (!signup) return done();
+    // Depois do prazo o valor já foi dividido contando com a pessoa.
+    if (deadlinePassed(session) && signup.createdAt <= session.signupDeadline) {
+      throw new UserError("O prazo já passou e o valor foi dividido com você. Fale com quem organiza para sair.");
+    }
     if (signup.paymentStatus === "CONFIRMED") {
       throw new UserError("Seu pagamento já foi confirmado. Fale com quem organiza para sair.");
     }
+    const before = await confirmedUserIds(session.id);
     await db.signup.delete({ where: { id: signup.id } });
+    await notifyPromotedSince(session.id, before, me.id);
     return done();
   } catch (e) {
     return toActionError(e);
@@ -73,7 +95,10 @@ export async function markPaid(_prev: ActionResult, formData: FormData): Promise
   try {
     const me = await requireAuth();
     const session = await getSession(id.parse(formData.get("sessionId")));
-    if (session.status === "CANCELED") throw new UserError("Este evento foi cancelado.");
+    if (session.status === "CANCELED") throw new UserError("Este vôlei foi cancelado.");
+    if (!deadlinePassed(session)) {
+      throw new UserError("O valor por pessoa só fecha no prazo da lista. Pague depois dele.");
+    }
     const signups = await db.signup.findMany({ where: { sessionId: session.id } });
     const { confirmed } = splitQueue(signups, session.capacity);
     const mine = confirmed.find((s) => s.userId === me.id);
@@ -83,6 +108,7 @@ export async function markPaid(_prev: ActionResult, formData: FormData): Promise
       where: { id: mine.id },
       data: { paymentStatus: "PENDING", paidMarkedAt: new Date() },
     });
+    notifyPaidMarked(session.id, me.id);
     return done();
   } catch (e) {
     return toActionError(e);
@@ -103,72 +129,48 @@ export async function unmarkPaid(_prev: ActionResult, formData: FormData): Promi
   }
 }
 
-// ——— Ações de quem organiza (criador do evento ou superadmin) ———
+// ——— Ações de quem organiza (quem criou, admins do vôlei ou superadmin) ———
 
-/**
- * Adicionar à mão: o organizador só pode escolher quem já participou de algum
- * evento dele (o superadmin pode adicionar qualquer pessoa ativa).
- */
+/** Adicionar à mão: qualquer membro do grupo do vôlei. */
 export async function addToSession(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
     const sessionId = id.parse(formData.get("sessionId"));
     const userId = id.parse(formData.get("userId"));
-    const { user, event } = await requireManager(sessionId);
+    const { event } = await requireManager(sessionId);
+    await syncFrozenPrice(sessionId);
     const target = await db.user.findFirst({
-      where: {
-        id: userId,
-        active: true,
-        ...(isSuperadmin(user)
-          ? {}
-          : { signups: { some: { session: { createdById: event.createdById } } } }),
-      },
+      where: { id: userId, active: true, groupMemberships: { some: { groupId: event.groupId } } },
     });
-    if (!target) throw new UserError("Pessoa não encontrada.");
-    await db.$transaction([
-      db.eventBlock.deleteMany({ where: { sessionId, userId } }),
-      db.signup.upsert({
-        where: { sessionId_userId: { sessionId, userId } },
-        update: {},
-        create: { sessionId, userId },
-      }),
-    ]);
+    if (!target) throw new UserError("Pessoa não encontrada no grupo.");
+    await db.signup.upsert({
+      where: { sessionId_userId: { sessionId, userId } },
+      update: {},
+      create: { sessionId, userId },
+    });
     return done();
   } catch (e) {
     return toActionError(e);
   }
 }
 
-/** Remove da lista; com block=true a pessoa também fica bloqueada neste evento. */
+/** Remove da lista e guarda no histórico de removidos. A pessoa pode voltar pelo link. */
 export async function removeSignup(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
-    const { signup, event } = await manageSignup(id.parse(formData.get("signupId")));
-    const block = formData.get("block") === "true";
-    if (block && signup.userId === event.createdById) {
-      throw new UserError("Quem criou o evento não pode ser bloqueado.");
-    }
+    const { signup, user } = await manageSignup(id.parse(formData.get("signupId")));
+    const before = await confirmedUserIds(signup.sessionId);
     await db.$transaction([
+      db.signupRemoval.create({
+        data: {
+          sessionId: signup.sessionId,
+          userId: signup.userId,
+          removedById: user.id,
+          paymentStatus: signup.paymentStatus,
+        },
+      }),
       db.signup.delete({ where: { id: signup.id } }),
-      ...(block
-        ? [
-            db.eventBlock.upsert({
-              where: { sessionId_userId: { sessionId: signup.sessionId, userId: signup.userId } },
-              update: {},
-              create: { sessionId: signup.sessionId, userId: signup.userId },
-            }),
-          ]
-        : []),
     ]);
-    return done();
-  } catch (e) {
-    return toActionError(e);
-  }
-}
-
-export async function unblockUser(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  try {
-    const sessionId = id.parse(formData.get("sessionId"));
-    await requireManager(sessionId);
-    await db.eventBlock.deleteMany({ where: { sessionId, userId: id.parse(formData.get("userId")) } });
+    if (signup.userId !== user.id) notifyRemoved(signup.sessionId, signup.userId);
+    await notifyPromotedSince(signup.sessionId, before, signup.userId);
     return done();
   } catch (e) {
     return toActionError(e);
@@ -194,11 +196,13 @@ export async function moveSignup(_prev: ActionResult, formData: FormData): Promi
     const reordered = [...ordered];
     [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
 
+    const before = await confirmedUserIds(target.sessionId);
     await db.$transaction(
       reordered.map((s, i) =>
         db.signup.update({ where: { id: s.id }, data: { sortKey: new Date(keys[i]) } }),
       ),
     );
+    await notifyPromotedSince(target.sessionId, before, "");
     return done();
   } catch (e) {
     return toActionError(e);
@@ -212,6 +216,7 @@ export async function confirmPayment(_prev: ActionResult, formData: FormData): P
       where: { id: signup.id },
       data: { paymentStatus: "CONFIRMED", confirmedById: user.id, confirmedAt: new Date() },
     });
+    if (signup.userId !== user.id) notifyPayment(signup.sessionId, signup.userId, true);
     return done();
   } catch (e) {
     return toActionError(e);
@@ -220,11 +225,14 @@ export async function confirmPayment(_prev: ActionResult, formData: FormData): P
 
 export async function rejectPayment(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   try {
-    const { signup } = await manageSignup(id.parse(formData.get("signupId")));
+    const { signup, user } = await manageSignup(id.parse(formData.get("signupId")));
     await db.signup.update({
       where: { id: signup.id },
       data: { paymentStatus: "UNPAID", paidMarkedAt: null, confirmedById: null, confirmedAt: null },
     });
+    if (signup.paymentStatus === "PENDING" && signup.userId !== user.id) {
+      notifyPayment(signup.sessionId, signup.userId, false);
+    }
     return done();
   } catch (e) {
     return toActionError(e);

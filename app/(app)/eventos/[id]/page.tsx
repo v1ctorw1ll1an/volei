@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { ShareEvent } from "@/components/share-event";
-import { canManage, isSuperadmin, requireUser } from "@/lib/auth";
+import { ShareLink } from "@/components/share-link";
+import { canManage, getMembership, isOwner, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { syncFrozenPrice } from "@/lib/freeze";
 import { formatBRL, formatDateTime, formatDateTimeLong } from "@/lib/format";
+import { amountToSplit, deadlinePassed, priceAtDeadline } from "@/lib/pricing";
 import {
   describeSession,
   PAYMENT_BADGE,
@@ -13,7 +15,7 @@ import {
   STATUS_LABEL,
 } from "@/lib/session-view";
 import { formatWhatsapp, whatsappLink } from "@/lib/whatsapp";
-import { deleteSession, setSessionStatus } from "@/lib/actions/sessions";
+import { addManager, deleteSession, removeManager, setSessionStatus } from "@/lib/actions/sessions";
 import {
   addToSession,
   confirmPayment,
@@ -23,7 +25,6 @@ import {
   moveSignup,
   rejectPayment,
   removeSignup,
-  unblockUser,
   unmarkPaid,
 } from "@/lib/actions/signups";
 
@@ -31,70 +32,76 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
   const { id } = await params;
   const user = await requireUser({ next: `/eventos/${id}` });
 
+  // O prazo pode ter passado desde a última visita: congela o valor antes de mostrar.
+  await syncFrozenPrice(id);
   const session = await db.gameSession.findUnique({
     where: { id },
     include: {
+      group: { select: { id: true, name: true } },
       createdBy: { select: { name: true } },
+      managers: { include: { user: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
       signups: { include: { user: { select: { id: true, name: true, whatsapp: true } } } },
     },
   });
   if (!session) notFound();
 
   const isManager = canManage(user, session);
-  const blocked =
-    !isManager &&
-    (await db.eventBlock.findUnique({
-      where: { sessionId_userId: { sessionId: session.id, userId: user.id } },
-    }));
-  if (blocked) return <NoAccess />;
-
-  const { confirmed, waitlist, price, mine, spotsLeft } = describeSession(session, user.id);
+  const owner = isOwner(user, session);
+  const { confirmed, waitlist, price, frozen, mine, spotsLeft } = describeSession(session, user.id);
+  const passed = deadlinePassed(session);
   // Quem ainda não entrou vê os dados e os números, mas não quem participa.
-  const canSeeList = isManager || mine !== null;
+  const canSeeList = isManager || mine !== null || (await getMembership(session.groupId, user.id)) !== null;
   const isOpen = session.status === "OPEN";
   const sessionIdField = { sessionId: session.id };
   const whenShort = formatDateTime(session.startsAt);
+  const deadlineShort = formatDateTime(session.signupDeadline);
+  const isLate = (s: { createdAt: Date }) => s.createdAt.getTime() > session.signupDeadline.getTime();
+  const splitCount = passed ? priceAtDeadline(session, session.signups).count : confirmed.length;
+  // Até o prazo o valor por pessoa fica oculto para quem participa (só a organização vê a estimativa).
+  const showPrice = frozen || isManager;
+  const managerIds = new Set([session.createdById, ...session.managers.map((m) => m.userId)]);
 
-  // Adicionar à mão: quem já participou de algum evento do criador (superadmin: qualquer pessoa).
-  const [addable, blockedUsers] = isManager
+  // Organização: membros do grupo para adicionar na lista / virar admin, e o histórico de removidos.
+  const [members, removals] = isManager
     ? await Promise.all([
         db.user.findMany({
-          where: {
-            active: true,
-            id: { notIn: session.signups.map((s) => s.userId) },
-            ...(isSuperadmin(user)
-              ? {}
-              : { signups: { some: { session: { createdById: session.createdById } } } }),
-          },
+          where: { active: true, groupMemberships: { some: { groupId: session.groupId } } },
           orderBy: { name: "asc" },
           select: { id: true, name: true },
         }),
-        db.eventBlock.findMany({
+        db.signupRemoval.findMany({
           where: { sessionId: session.id },
-          include: { user: { select: { id: true, name: true } } },
-          orderBy: { createdAt: "asc" },
+          include: { user: { select: { name: true } }, removedBy: { select: { name: true } } },
+          orderBy: { createdAt: "desc" },
         }),
       ])
     : [[], []];
+  const inList = new Set(session.signups.map((s) => s.userId));
+  const addable = members.filter((m) => !inList.has(m.id));
+  const promotable = members.filter((m) => !managerIds.has(m.id));
 
   const paidCount = confirmed.filter((s) => s.paymentStatus === "CONFIRMED").length;
   const pendingCount = confirmed.filter((s) => s.paymentStatus === "PENDING").length;
+  const collected = price != null ? paidCount * price : 0;
+  const toCash = frozen ? Math.max(0, collected - amountToSplit(session)) : 0;
 
   type Row = (typeof confirmed)[number];
-  const renderRow = (s: Row, index: number, inList: boolean) => (
-    <li key={s.id} className="list-row items-center py-2 px-3">
+  const renderRow = (s: Row, index: number, inConfirmed: boolean) => (
+    <li key={s.id} className="list-row items-center py-3 px-4">
       <div className="text-base-content/50 tabular-nums w-6 text-right">{index + 1}</div>
-      <div className="min-w-0">
+      <div className="min-w-0 list-col-grow">
         <div className={`truncate ${s.userId === user.id ? "font-semibold" : ""}`}>
           {s.user.name}
           {s.userId === user.id && " (você)"}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          {inList && (
+        <div className="flex flex-wrap items-center gap-1 mt-1">
+          {inConfirmed && (
             <span className={`badge badge-xs ${PAYMENT_BADGE[s.paymentStatus]}`}>
               {PAYMENT_LABEL[s.paymentStatus]}
             </span>
           )}
+          {managerIds.has(s.userId) && <span className="badge badge-xs badge-accent">organiza</span>}
+          {isLate(s) && <span className="badge badge-xs badge-outline">depois do prazo</span>}
           {isManager && s.user.whatsapp && s.userId !== user.id && (
             <a
               href={whatsappLink(
@@ -112,15 +119,16 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
         </div>
       </div>
       {isManager ? (
-        <div className="flex flex-wrap justify-end gap-1">
-          {inList && s.paymentStatus !== "CONFIRMED" && (
+        // No celular os botões vão para uma segunda linha (list-col-wrap); em telas largas ficam à direita.
+        <div className="list-col-wrap sm:row-start-auto flex flex-wrap items-center justify-start sm:justify-end gap-1">
+          {inConfirmed && s.paymentStatus !== "CONFIRMED" && (
             <ActionForm action={confirmPayment} hidden={{ signupId: s.id }} inlineFeedback>
               <SubmitButton className="btn btn-success btn-xs">
                 {s.paymentStatus === "PENDING" ? "Confirmar" : "Marcar pago"}
               </SubmitButton>
             </ActionForm>
           )}
-          {inList && s.paymentStatus !== "UNPAID" && (
+          {inConfirmed && s.paymentStatus !== "UNPAID" && (
             <ActionForm action={rejectPayment} hidden={{ signupId: s.id }} inlineFeedback>
               <SubmitButton className="btn btn-ghost btn-xs">
                 {s.paymentStatus === "PENDING" ? "Rejeitar" : "Desfazer"}
@@ -142,33 +150,17 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
             hidden={{ signupId: s.id }}
             confirm={{
               title: `Remover ${s.user.name}?`,
-              message: "A pessoa sai da lista deste evento, mas pode entrar de novo pelo link.",
+              message:
+                "A pessoa sai da lista e fica registrada no histórico de removidos. Ela pode entrar de novo pelo link.",
               confirmLabel: "Remover",
               tone: "danger",
             }}
             inlineFeedback
           >
             <SubmitButton className="btn btn-ghost btn-xs btn-square text-error">
-              <span aria-label="Remover">✕</span>
+              <span aria-label="Remover" title="Remover da lista">✕</span>
             </SubmitButton>
           </ActionForm>
-          {s.userId !== session.createdById && (
-            <ActionForm
-              action={removeSignup}
-              hidden={{ signupId: s.id, block: "true" }}
-              confirm={{
-                title: `Remover e bloquear ${s.user.name}?`,
-                message: "A pessoa sai da lista e não consegue mais abrir nem entrar neste evento. Dá para desbloquear depois.",
-                confirmLabel: "Remover e bloquear",
-                tone: "danger",
-              }}
-              inlineFeedback
-            >
-              <SubmitButton className="btn btn-ghost btn-xs btn-square text-error">
-                <span aria-label="Remover e bloquear" title="Remover e bloquear">⛔</span>
-              </SubmitButton>
-            </ActionForm>
-          )}
         </div>
       ) : (
         <span />
@@ -177,17 +169,18 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <div>
-        <Link href="/" className="link link-hover text-sm">← Meus eventos</Link>
+        <Link href={`/grupos/${session.group.id}`} className="link link-hover text-sm">← {session.group.name}</Link>
         <div className="flex items-start justify-between gap-2 mt-1">
-          <h1 className="text-2xl font-bold">{session.title}</h1>
+          <h1 className="text-3xl font-bold tracking-tight">{session.title}</h1>
           <span className={`badge ${STATUS_BADGE[session.status]}`}>{STATUS_LABEL[session.status]}</span>
         </div>
         <p className="text-base-content/70 first-letter:uppercase">{formatDateTimeLong(session.startsAt)}</p>
         <p className="text-base-content/70">{session.location}</p>
         <p className="text-sm text-base-content/60">
           Organizado por {session.createdById === user.id ? "você" : session.createdBy.name}
+          {session.managers.length > 0 && <> · admins: {session.managers.map((m) => m.user.name).join(", ")}</>}
         </p>
         {session.notes && <p className="mt-2 whitespace-pre-line text-sm">{session.notes}</p>}
       </div>
@@ -195,10 +188,23 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
       <div className="stats stats-horizontal bg-base-100 shadow-sm w-full">
         <div className="stat px-4 py-3">
           <div className="stat-title">Por pessoa</div>
-          <div className="stat-value text-2xl text-primary">{formatBRL(price)}</div>
-          <div className="stat-desc">
-            {session.status === "CLOSED" ? "valor fechado" : `quadra ${formatBRL(session.courtPriceCents)}`}
-          </div>
+          {showPrice ? (
+            <>
+              <div className="stat-value text-2xl text-primary">{formatBRL(price)}</div>
+              <div className="stat-desc whitespace-normal">
+                {frozen ? "valor fechado no prazo" : `estimativa · só a organização vê até ${deadlineShort}`}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="stat-value text-xl text-base-content/70 flex items-center gap-2">
+                <span aria-hidden>⏳</span> Em breve
+              </div>
+              <div className="stat-desc whitespace-normal">
+                aparece quando todos entrarem · {deadlineShort}
+              </div>
+            </>
+          )}
         </div>
         <div className="stat px-4 py-3">
           <div className="stat-title">Confirmados</div>
@@ -216,23 +222,39 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
         </div>
       </div>
 
+      {!showPrice ? (
+        <p className="text-sm text-base-content/70 -mt-2">
+          O valor por pessoa será mostrado em {deadlineShort}, quando a lista fechar e todos os participantes tiverem
+          entrado. Quem entrar depois disso paga o mesmo valor.
+        </p>
+      ) : (
+        <p className="text-sm text-base-content/70 -mt-2">
+          Quadra {formatBRL(session.courtPriceCents)}
+          {session.cashUsedCents > 0 && <> − {formatBRL(session.cashUsedCents)} do caixa do grupo</>}
+          {splitCount > 0 && <> ÷ {splitCount} {passed ? "na lista no prazo" : "na lista agora"}</>}.{" "}
+          {passed
+            ? "Quem entrou depois do prazo paga o mesmo valor; a sobra vai para o caixa do grupo."
+            : `No prazo (${deadlineShort}) o valor congela.`}
+        </p>
+      )}
+
       {session.status !== "CANCELED" && (
         <div className="card bg-base-100 shadow-sm">
-          <div className="card-body p-4 gap-3">
+          <div className="card-body p-5 sm:p-6 gap-3">
             {!mine ? (
               isOpen ? (
-                <ActionForm action={joinSession} hidden={sessionIdField} className="flex flex-col gap-2">
+                <ActionForm action={joinSession} hidden={sessionIdField} className="flex flex-col gap-3">
                   <SubmitButton className="btn btn-primary w-full">
                     {spotsLeft === 0 ? "Entrar na lista de espera" : "Entrar na lista"}
                   </SubmitButton>
-                  {!canSeeList && (
-                    <p className="text-xs text-center text-base-content/60">
-                      Depois de entrar você vê quem mais vai.
-                    </p>
-                  )}
+                  <p className="text-xs text-center text-base-content/60">
+                    {passed
+                      ? `O prazo já passou: você paga ${formatBRL(price)}, o valor fechado.`
+                      : `Ao entrar você também passa a fazer parte do grupo ${session.group.name}.`}
+                  </p>
                 </ActionForm>
               ) : (
-                <p className="text-sm text-base-content/70">As inscrições estão fechadas.</p>
+                <p className="text-sm text-base-content/70">As inscrições estão encerradas.</p>
               )
             ) : (
               <>
@@ -248,13 +270,18 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
                     <span className={`badge ${PAYMENT_BADGE[mine.signup.paymentStatus]}`}>
                       {PAYMENT_LABEL[mine.signup.paymentStatus]}
                     </span>
-                    {mine.signup.paymentStatus === "UNPAID" && (
-                      <ActionForm action={markPaid} hidden={sessionIdField} className="flex flex-col gap-2 w-full">
-                        <SubmitButton className="btn btn-success w-full">
-                          Paguei {price != null && formatBRL(price)}
-                        </SubmitButton>
-                      </ActionForm>
-                    )}
+                    {mine.signup.paymentStatus === "UNPAID" &&
+                      (frozen ? (
+                        <ActionForm action={markPaid} hidden={sessionIdField} className="flex flex-col gap-2 w-full">
+                          <SubmitButton className="btn btn-success w-full">
+                            Paguei {price != null && formatBRL(price)}
+                          </SubmitButton>
+                        </ActionForm>
+                      ) : (
+                        <p className="text-sm text-base-content/70 w-full">
+                          O valor fecha em {deadlineShort}. Depois disso é só pagar e marcar “Paguei”.
+                        </p>
+                      ))}
                     {mine.signup.paymentStatus === "PENDING" && (
                       <>
                         <ActionForm action={unmarkPaid} hidden={sessionIdField}>
@@ -267,7 +294,7 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
                     )}
                   </div>
                 )}
-                {isOpen && mine.signup.paymentStatus !== "CONFIRMED" && (
+                {isOpen && mine.signup.paymentStatus !== "CONFIRMED" && (!passed || isLate(mine.signup)) && (
                   <ActionForm
                     action={leaveSession}
                     hidden={sessionIdField}
@@ -280,7 +307,7 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
                       confirmLabel: "Sair da lista",
                       tone: "danger",
                     }}
-                    className="flex flex-col gap-2"
+                    className="flex flex-col gap-3"
                   >
                     <SubmitButton className="btn btn-outline btn-error btn-sm">Sair da lista</SubmitButton>
                   </ActionForm>
@@ -292,12 +319,18 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
       )}
 
       {canSeeList && session.status !== "CANCELED" && (
-        <ShareEvent eventId={session.id} title={session.title} when={whenShort} />
+        <ShareLink
+          path={`/eventos/${session.id}`}
+          title={session.title}
+          message={`🏐 ${session.title} — ${whenShort}\nEntre na lista até ${deadlineShort} pelo link:`}
+          heading="Convide a turma"
+          description="Quem abrir o link faz login ou cadastro e entra na lista (e no grupo)."
+        />
       )}
 
       {canSeeList && (
         <>
-          <section className="flex flex-col gap-2">
+          <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold">Lista ({confirmed.length})</h2>
               {isManager && confirmed.length > 0 && (
@@ -317,7 +350,7 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
           </section>
 
           {waitlist.length > 0 && (
-            <section className="flex flex-col gap-2">
+            <section className="flex flex-col gap-3">
               <h2 className="font-semibold">Lista de espera ({waitlist.length})</h2>
               <ul className="list bg-base-100 rounded-box shadow-sm">
                 {waitlist.map((s, i) => renderRow(s, i, false))}
@@ -329,13 +362,24 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
 
       {isManager && (
         <section className="card bg-base-100 shadow-sm">
-          <div className="card-body p-4 gap-4">
+          <div className="card-body p-5 sm:p-6 gap-4">
             <h2 className="card-title text-base">Organização</h2>
+
+            {frozen && (
+              <p className="text-sm">
+                Recebido: <strong>{formatBRL(collected)}</strong> de {formatBRL(amountToSplit(session))}
+                {toCash > 0 && (
+                  <>
+                    {" "}· <span className="text-success">{formatBRL(toCash)} para o caixa do grupo</span>
+                  </>
+                )}
+              </p>
+            )}
 
             {addable.length > 0 && (
               <ActionForm action={addToSession} hidden={sessionIdField} className="flex flex-wrap gap-2">
                 <select name="userId" className="select select-sm flex-1 min-w-40" required defaultValue="">
-                  <option value="" disabled>Adicionar pessoa…</option>
+                  <option value="" disabled>Adicionar alguém do grupo…</option>
                   {addable.map((u) => (
                     <option key={u.id} value={u.id}>{u.name}</option>
                   ))}
@@ -347,18 +391,18 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
             {/* Um único formulário para os três status, para a mensagem não sumir quando o botão muda. */}
             <ActionForm action={setSessionStatus} hidden={{ id: session.id }} className="flex flex-wrap gap-2">
               <Link href={`/eventos/${session.id}/editar`} className="btn btn-sm">Editar</Link>
-              {session.status !== "CLOSED" && (
+              {session.status === "OPEN" && (
                 <SubmitButton
                   name="status"
                   value="CLOSED"
                   className="btn btn-sm btn-neutral"
                   confirm={{
-                    title: "Fechar o evento?",
-                    message: `As inscrições são encerradas e o valor por pessoa fica congelado em ${formatBRL(price)}.`,
-                    confirmLabel: "Fechar evento",
+                    title: "Encerrar as inscrições?",
+                    message: "Ninguém mais consegue entrar na lista. O valor por pessoa continua seguindo o prazo.",
+                    confirmLabel: "Encerrar inscrições",
                   }}
                 >
-                  Fechar evento
+                  Encerrar inscrições
                 </SubmitButton>
               )}
               {session.status !== "OPEN" && (
@@ -370,50 +414,76 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
                   value="CANCELED"
                   className="btn btn-sm btn-warning btn-outline"
                   confirm={{
-                    title: "Cancelar este evento?",
-                    message: "O jogo aparece como cancelado para todos. Dá para reabrir depois.",
-                    confirmLabel: "Cancelar evento",
+                    title: "Cancelar este vôlei?",
+                    message: "O jogo aparece como cancelado para todos e não entra no caixa do grupo. Dá para reabrir depois.",
+                    confirmLabel: "Cancelar vôlei",
                     tone: "danger",
                   }}
                 >
-                  Cancelar evento
+                  Cancelar vôlei
                 </SubmitButton>
               )}
             </ActionForm>
-            <div className="flex flex-wrap gap-2">
-              <ActionForm
-                action={deleteSession}
-                hidden={{ id: session.id }}
-                confirm={{
-                  title: "Excluir o evento?",
-                  message: "O evento e toda a lista (inclusive os pagamentos) serão apagados. Isso não pode ser desfeito.",
-                  confirmLabel: "Excluir",
-                  tone: "danger",
-                }}
-              >
-                <SubmitButton className="btn btn-sm btn-error btn-ghost">Excluir</SubmitButton>
-              </ActionForm>
-            </div>
-            {session.status === "CLOSED" && (
-              <p className="text-xs text-base-content/60">
-                Mudanças na lista não alteram o valor fechado. Reabra e feche de novo para recalcular.
-              </p>
+            {owner && (
+              <div className="flex flex-wrap gap-2">
+                <ActionForm
+                  action={deleteSession}
+                  hidden={{ id: session.id }}
+                  confirm={{
+                    title: "Excluir o vôlei?",
+                    message: "O vôlei e toda a lista (inclusive os pagamentos) serão apagados. Isso não pode ser desfeito.",
+                    confirmLabel: "Excluir",
+                    tone: "danger",
+                  }}
+                >
+                  <SubmitButton className="btn btn-sm btn-error btn-ghost">Excluir</SubmitButton>
+                </ActionForm>
+              </div>
             )}
 
-            {blockedUsers.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className="text-sm font-semibold">Bloqueados ({blockedUsers.length})</h3>
-                <ul className="flex flex-col gap-1">
-                  {blockedUsers.map((b) => (
-                    <li key={b.id} className="flex items-center justify-between gap-2 text-sm">
-                      <span>{b.user.name}</span>
-                      <ActionForm
-                        action={unblockUser}
-                        hidden={{ sessionId: session.id, userId: b.user.id }}
-                        inlineFeedback
-                      >
-                        <SubmitButton className="btn btn-ghost btn-xs">Desbloquear</SubmitButton>
+            <div className="flex flex-col gap-3">
+              <h3 className="text-sm font-semibold">Admins do vôlei</h3>
+              <p className="text-xs text-base-content/60">
+                Admins ajudam a organizar: lista, pagamentos e edição. {owner ? "Só você" : "Só quem criou"} escolhe os admins.
+              </p>
+              <ul className="flex flex-col gap-1 text-sm">
+                <li>{session.createdBy.name} <span className="text-base-content/60">(criou)</span></li>
+                {session.managers.map((m) => (
+                  <li key={m.id} className="flex items-center justify-between gap-2">
+                    <span>{m.user.name}</span>
+                    {owner && (
+                      <ActionForm action={removeManager} hidden={{ sessionId: session.id, userId: m.userId }} inlineFeedback>
+                        <SubmitButton className="btn btn-ghost btn-xs">Tirar admin</SubmitButton>
                       </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {owner && promotable.length > 0 && (
+                <ActionForm action={addManager} hidden={sessionIdField} className="flex flex-wrap gap-2">
+                  <select name="userId" className="select select-sm flex-1 min-w-40" required defaultValue="">
+                    <option value="" disabled>Tornar admin…</option>
+                    {promotable.map((u) => (
+                      <option key={u.id} value={u.id}>{u.name}</option>
+                    ))}
+                  </select>
+                  <SubmitButton className="btn btn-sm">Tornar admin</SubmitButton>
+                </ActionForm>
+              )}
+            </div>
+
+            {removals.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <h3 className="text-sm font-semibold">Removidos ({removals.length})</h3>
+                <ul className="flex flex-col gap-1 text-sm">
+                  {removals.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-2">
+                      <span>{r.user.name}</span>
+                      <span className="text-xs text-base-content/60">
+                        {formatDateTime(r.createdAt)}
+                        {r.removedBy && <> · por {r.removedBy.name}</>}
+                        {r.paymentStatus !== "UNPAID" && <> · estava {PAYMENT_LABEL[r.paymentStatus].toLowerCase()}</>}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -422,16 +492,6 @@ export default async function EventPage({ params }: PageProps<"/eventos/[id]">) 
           </div>
         </section>
       )}
-    </div>
-  );
-}
-
-function NoAccess() {
-  return (
-    <div className="flex flex-col items-center gap-3 py-12 text-center">
-      <h1 className="text-xl font-bold">Você não tem acesso a este evento</h1>
-      <p className="text-base-content/70">Se achar que é um engano, fale com quem te mandou o link.</p>
-      <Link href="/" className="btn btn-primary btn-sm">Meus eventos</Link>
     </div>
   );
 }
