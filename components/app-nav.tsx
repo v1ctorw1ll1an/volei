@@ -43,8 +43,8 @@ export function TopNav() {
 }
 
 /**
- * Barra inferior no celular, como num app: a aba ativa ganha uma bolha em relevo que
- * desliza até ela, e o ícone sobe para dentro da bolha (estilos em globals.css → .tabbar).
+ * Barra inferior no celular, como num app: uma pílula suave marca a aba ativa e desliza
+ * até ela (estilos em globals.css → .tabbar).
  */
 export function BottomNav() {
   const pathname = usePathname();

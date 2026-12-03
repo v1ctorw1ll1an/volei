@@ -93,72 +93,47 @@
 }
 
 /* ── Barra de abas do celular (components/app-nav.tsx) ─────────────────────────
-   A bolha da aba ativa fica acima da barra, em relevo (gradiente + brilho + sombra),
-   com um anel da cor do fundo que "recorta" a barra. Ela desliza entre as abas. */
+   Uma pílula suave atrás da aba ativa, que desliza entre as abas. */
 .tabbar {
   background: color-mix(in oklab, var(--color-base-100) 92%, transparent);
   backdrop-filter: blur(16px);
   border-top: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
-  box-shadow: 0 -8px 24px -12px rgb(0 0 0 / 0.18);
 }
 .tabbar-indicator {
   position: absolute;
-  top: -1.75rem;
+  inset-block: 0.375rem;
   left: 0;
   width: 25%;
-  height: 3.5rem;
-  display: grid;
-  place-items: center;
+  padding-inline: 0.5rem;
   pointer-events: none;
-  transition: transform 0.5s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.2s;
+  transition: transform 0.35s cubic-bezier(0.3, 1.2, 0.5, 1), opacity 0.2s;
 }
 .tabbar-bubble {
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 9999px;
-  background:
-    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.45), transparent 46%),
-    linear-gradient(160deg,
-      color-mix(in oklab, var(--color-primary) 80%, white) 0%,
-      var(--color-primary) 48%,
-      color-mix(in oklab, var(--color-primary) 68%, black) 100%);
-  box-shadow:
-    0 0 0 5px var(--color-base-100),
-    0 12px 18px -6px color-mix(in oklab, var(--color-primary) 65%, transparent),
-    0 4px 6px -2px rgb(0 0 0 / 0.25),
-    inset 0 -4px 7px color-mix(in oklab, var(--color-primary) 55%, black),
-    inset 0 2px 2px rgb(255 255 255 / 0.35);
-  animation: tabbar-pop 0.5s cubic-bezier(0.34, 1.4, 0.64, 1);
+  display: block;
+  height: 100%;
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-primary) 10%, transparent);
 }
 .tabbar-item {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.625rem 0 0.6rem;
+  padding: 0.75rem 0 0.7rem;
   font-size: 0.7rem;
   font-weight: 500;
   color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  transition: color 0.2s;
   -webkit-tap-highlight-color: transparent;
 }
 .tabbar-icon {
   display: grid;
   place-items: center;
-  transition: transform 0.5s cubic-bezier(0.34, 1.4, 0.64, 1), color 0.2s;
+  transition: transform 0.15s;
 }
-.tabbar-item:active .tabbar-icon { transform: scale(0.88); }
+.tabbar-item:active .tabbar-icon { transform: scale(0.9); }
 .tabbar-item.is-active { color: var(--color-primary); font-weight: 600; }
-.tabbar-item.is-active .tabbar-icon {
-  color: var(--color-primary-content);
-  transform: translateY(-1.4rem) scale(1.05);
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3));
-}
-@keyframes tabbar-pop {
-  0% { transform: scale(0.6); }
-  60% { transform: scale(1.08); }
-  100% { transform: scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .tabbar-indicator, .tabbar-icon { transition: none; }
-  .tabbar-bubble { animation: none; }
+  .tabbar-indicator { transition: none; }
 }
